@@ -1,3 +1,4 @@
+
 """DropLink File Server — simplified low-overhead edition.
 
 Retained:
@@ -42,12 +43,11 @@ from telethon import Button, TelegramClient, events
 from telethon.errors import FloodWaitError
 
 
-
 # Configuration is intentionally hardcoded as requested.
 # Keep this source private: it contains bot and browser-session credentials.
-BOT_TOKEN = "9176806261:AAEnhTDECoy56lamHVvZIaSz-ROPdpJ-CpU"
+BOT_TOKEN = "PASTE_NEW_BOT_TOKEN_HERE"
 API_ID = 38149523
-API_HASH = "db90cbbbd596fab9f212bf8e741bbbac"
+API_HASH = "PASTE_TELEGRAM_API_HASH_HERE"
 
 SESSION_NAME = "/tmp/cloudnest_bot_session"
 
@@ -71,7 +71,6 @@ FIREBASE_DB_URL = FIREBASE_CONFIG["databaseURL"].rstrip("/")
 FIREBASE_DB_SECRET = ""
 
 
-
 # API and upload settings. These are per-file/storage constraints, not daily quotas.
 API_KEY_PREFIX = "dl_"
 API_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{16,80}$")
@@ -91,52 +90,60 @@ MAX_CONCURRENT_UPLOADS = 1
 CATBOX_HOME = "https://catbox.moe/"
 CATBOX_UPLOAD_URL = "https://catbox.moe/user/api.php"
 LITTERBOX_UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
-# A User-Agent is a client identity, not a value issued by Catbox.
-# Keep this Android Chrome profile together with its matching Client Hint headers.
-# Update the version here if you intentionally move to a newer tested Chrome profile.
+
+# The successful Reqable capture used an Android Chrome 158 user-agent.
+# User-Agent/client-hint values describe the HTTP client; Catbox does not issue them.
+# Update this value only after testing a newer browser profile.
 CATBOX_CHROME_VERSION = "158"
 CATBOX_USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
     f"(KHTML, like Gecko) Chrome/{CATBOX_CHROME_VERSION}.0.0.0 Mobile Safari/537.36"
 )
+CATBOX_CHROME_HINT = (
+    f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
+    f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
+)
+
+# First request: open Catbox's homepage to let the server issue a fresh session cookie.
+# requests.Session keeps Set-Cookie values and sends them automatically on the POST.
 CATBOX_PAGE_HEADERS = {
     "User-Agent": CATBOX_USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Encoding": "gzip, deflate",
     "Accept-Language": "en-US,en;q=0.9",
     "Cache-Control": "no-cache",
     "Pragma": "no-cache",
-    "Upgrade-Insecure-Requests": "1",
-    "sec-ch-ua": (
-        f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
-        f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
-    ),
-    "sec-ch-ua-mobile": "?1",
     "sec-ch-ua-platform": '"Android"',
+    "sec-ch-ua": CATBOX_CHROME_HINT,
+    "sec-ch-ua-mobile": "?1",
+    "Upgrade-Insecure-Requests": "1",
     "Sec-Fetch-Site": "none",
     "Sec-Fetch-Mode": "navigate",
     "Sec-Fetch-User": "?1",
     "Sec-Fetch-Dest": "document",
 }
+
+# Second request: mirror the headers in the successful Reqable POST capture.
+# Cookie is intentionally NOT hard-coded; the fresh value comes from the session above.
 CATBOX_UPLOAD_HEADERS = {
     "User-Agent": CATBOX_USER_AGENT,
     "Accept": "application/json",
-    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",
+    "sec-ch-ua-platform": '"Android"',
     "Cache-Control": "no-cache",
     "Pragma": "no-cache",
-    "Origin": "https://catbox.moe",
-    "Referer": CATBOX_HOME,
-    "X-Requested-With": "XMLHttpRequest",
-    "sec-ch-ua": (
-        f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
-        f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
-    ),
+    "sec-ch-ua": CATBOX_CHROME_HINT,
     "sec-ch-ua-mobile": "?1",
-    "sec-ch-ua-platform": '"Android"',
+    "X-Requested-With": "XMLHttpRequest",
+    "Origin": "https://catbox.moe",
     "Sec-Fetch-Site": "same-origin",
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Dest": "empty",
+    "Referer": CATBOX_HOME,
+    "Accept-Language": "en-US,en;q=0.9",
 }
-# Used by Litterbox. requests/urllib3 sends HTTP/1.1 by default.
+
+# Litterbox is a separate endpoint; requests/urllib3 uses HTTP/1.1 by default.
 BROWSER_HEADERS = {
     "User-Agent": CATBOX_USER_AGENT,
     "Accept": "*/*",
@@ -190,7 +197,6 @@ API_KEY_CACHE: dict[str, int] = {}
 UNLIMITED_QUOTA = {"premium": True, "used_today": None, "daily_limit": None}
 
 
-
 class StorageUploadError(RuntimeError):
     pass
 
@@ -218,11 +224,9 @@ def request_base_url(request: web.Request) -> Optional[str]:
     return f"{proto}://{host}"
 
 
-
 def get_base_url() -> Optional[str]:
     # No environment variables: use the public host observed from an incoming request.
     return SEEN_BASE_URL
-
 
 
 def parse_bool(value: Any, default: bool) -> bool:
@@ -240,12 +244,10 @@ def parse_bool(value: Any, default: bool) -> bool:
     return default
 
 
-
 def safe_filename(name: Optional[str], fallback: str = "file.bin") -> str:
     value = (name or fallback).replace("\\", "/").split("/")[-1]
     value = re.sub(r"[\x00-\x1f\x7f]", "_", value).strip(" .")
     return value or fallback
-
 
 
 def human_size(size: int) -> str:
@@ -260,7 +262,6 @@ def human_size(size: int) -> str:
         value /= 1000
 
     return f"{value:.1f} TB"
-
 
 
 def get_message_filename(message: Any) -> str:
@@ -281,13 +282,11 @@ def get_message_filename(message: Any) -> str:
     return safe_filename(f"file_{message.id}{extension}")
 
 
-
 def file_size_from_message(message: Any) -> int:
     try:
         return int(message.file.size or 0)
     except (AttributeError, TypeError, ValueError):
         return 0
-
 
 
 def slug_from_filename(filename: str, suffix: Optional[Any] = None) -> str:
@@ -317,10 +316,8 @@ def slug_from_filename(filename: str, suffix: Optional[Any] = None) -> str:
     return f"{slug_stem}{extension}"[:100]
 
 
-
 def slug_key(slug: str) -> str:
     return slug.replace(".", ",")
-
 
 
 async def create_short_link(
@@ -381,7 +378,6 @@ async def create_short_link(
     return f"{base_url.rstrip('/')}/{slug}"
 
 
-
 async def resolve_short_link(slug: str) -> Optional[str]:
     """slug-এর আসল URL ফেরত দেয়; না থাকলে None। Firebase সমস্যা হলে FirebaseError।"""
 
@@ -403,7 +399,6 @@ async def resolve_short_link(slug: str) -> Optional[str]:
             return target
 
     return None
-
 
 
 def is_image_file(filename: str, file_path: Optional[Path] = None) -> bool:
@@ -440,7 +435,6 @@ def is_image_file(filename: str, file_path: Optional[Path] = None) -> bool:
     return False
 
 
-
 def _extract_imgbb_auth_token(page_html: str) -> Optional[str]:
     """Extract the short-lived auth_token embedded in ImgBB website HTML."""
     patterns = (
@@ -453,7 +447,6 @@ def _extract_imgbb_auth_token(page_html: str) -> Optional[str]:
         if match:
             return match.group(1)
     return None
-
 
 
 def get_imgbb_auth_token(session: requests.Session) -> str:
@@ -482,7 +475,6 @@ def get_imgbb_auth_token(session: requests.Session) -> str:
     raise StorageUploadError(
         "The image upload could not be initialized. Please try again later."
     )
-
 
 
 def upload_to_imgbb(
@@ -588,6 +580,23 @@ def upload_to_imgbb(
         session.close()
 
 
+def _cookie_names(session: requests.Session) -> list[str]:
+    """Return cookie names only; never write cookie values to logs."""
+    try:
+        return sorted({cookie.name for cookie in session.cookies})
+    except Exception:
+        return []
+
+
+def _valid_catbox_url(value: str) -> bool:
+    parsed = urlparse(value)
+    host = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme == "https"
+        and (host == "catbox.moe" or host.endswith(".catbox.moe"))
+        and bool(parsed.path)
+    )
+
 
 def upload_to_storage(
     file_path: Path,
@@ -596,13 +605,18 @@ def upload_to_storage(
 ) -> tuple[str, bool]:
     """Upload images to ImgBB, regular files to Catbox, and large files to Litterbox.
 
-    For each Catbox upload, a fresh requests.Session first opens the Catbox
-    homepage. Any PHPSESSID/other cookies returned by Catbox are retained by
-    that same session and automatically sent with the multipart upload.
-    requests/urllib3 uses HTTP/1.1 by default.
+    For Catbox, this reproduces the successful Reqable request shape:
+    - GET the Catbox homepage first and keep its fresh cookies in one Session;
+    - POST multipart/form-data to /user/api.php over HTTP/1.1;
+    - send the captured Android Chrome headers and repeated form fields;
+    - never hard-code PHPSESSID, because it expires and must be refreshed.
+
+    The caller retries once using a completely new Session if the provider fails.
     """
     size = file_path.stat().st_size
 
+    if size <= 0:
+        raise StorageUploadError("The selected file is empty.")
     if size > TEMP_STORAGE_LIMIT:
         raise StorageUploadError(
             f"The maximum file size is 1 GB. Your file is {human_size(size)}."
@@ -614,39 +628,69 @@ def upload_to_storage(
     is_temporary = size > REGULAR_STORAGE_LIMIT or (
         filename.lower().endswith(".gif") and size > 20 * 1_000_000
     )
-
     mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    session = requests.Session()
 
+    session = requests.Session()
     try:
         if is_temporary:
-            # Litterbox has its own endpoint and does not use the Catbox homepage session.
+            # Litterbox has its own API and expiration field; it does not use the
+            # Catbox website session or Catbox PHPSESSID.
             session.headers.update(BROWSER_HEADERS)
-            upload_url = LITTERBOX_UPLOAD_URL
             fields = [
                 ("reqtype", "fileupload"),
                 ("time", TEMP_STORAGE_LIFETIME),
             ]
-            upload_headers = {
-                "Content-Type": None,
-                "Accept": "*/*",
-            }
+            upload_url = LITTERBOX_UPLOAD_URL
+            upload_headers = {"Accept": "*/*"}
         else:
-            # Step 1: obtain a fresh website session/cookie for this upload.
+            # Reqable's cookie is session-specific. Obtain a fresh one for every
+            # upload instead of reusing an expired value copied from a capture.
             session.headers.update(CATBOX_PAGE_HEADERS)
-            home = session.get(CATBOX_HOME, timeout=(20, 60), allow_redirects=True)
-            home.raise_for_status()
+            try:
+                home = session.get(
+                    CATBOX_HOME,
+                    timeout=(20, 60),
+                    allow_redirects=True,
+                )
+            except requests.RequestException as exc:
+                raise StorageUploadError(
+                    f"Catbox session request failed: {type(exc).__name__}: {exc}"
+                ) from exc
+
+            if home.status_code < 200 or home.status_code >= 400:
+                detail = re.sub(r"\s+", " ", home.text or "").strip()[:500]
+                raise StorageUploadError(
+                    f"Catbox homepage/session request returned HTTP {home.status_code}. "
+                    f"Response: {detail or 'empty response'}"
+                )
+
+            cookie_names = _cookie_names(session)
+            has_php_session = "PHPSESSID" in cookie_names
             logger.info(
-                "Catbox session initialized; cookie names=%s",
-                sorted({cookie.name for cookie in session.cookies}),
+                "Catbox preflight complete: status=%s final_url=%s cookie_names=%s php_session=%s",
+                home.status_code,
+                home.url,
+                cookie_names,
+                has_php_session,
             )
+            if not has_php_session:
+                logger.warning(
+                    "Catbox homepage did not issue PHPSESSID; continuing because the API may accept anonymous requests without it."
+                )
+
+            # Drop navigation-only headers from the homepage GET. Keep the cookie
+            # jar intact, then apply only the XHR headers used by the captured POST.
+            session.headers.clear()
+            session.headers.update(CATBOX_UPLOAD_HEADERS)
 
             upload_url = CATBOX_UPLOAD_URL
-            # The sample cURL repeats reqtype/userhash. One occurrence of each
-            # field is sufficient and avoids ambiguous duplicate PHP form values.
+            # These duplicate fields mirror the Reqable capture provided by the
+            # user. Both copies intentionally have identical values.
             fields = [
                 ("userhash", ""),
                 ("reqtype", "fileupload"),
+                ("reqtype", "fileupload"),
+                ("userhash", ""),
             ]
             upload_headers = dict(CATBOX_UPLOAD_HEADERS)
 
@@ -659,8 +703,8 @@ def upload_to_storage(
             monitor = MultipartEncoderMonitor(encoder, progress_callback)
             upload_headers["Content-Type"] = monitor.content_type
 
-            # Step 2: send the file through the same session. Its cookie jar adds
-            # the newly fetched PHPSESSID (and any other cookies) automatically.
+            # requests uses urllib3's HTTP/1.1 transport. The same Session is
+            # critical: it automatically attaches the newly acquired PHPSESSID.
             response = session.post(
                 upload_url,
                 data=monitor,
@@ -669,24 +713,49 @@ def upload_to_storage(
                 allow_redirects=True,
             )
 
-        body = response.text.strip()
+        body = (response.text or "").strip()
+        logger.info(
+            "%s upload response: HTTP %s; content_type=%s; body=%s",
+            "Litterbox" if is_temporary else "Catbox",
+            response.status_code,
+            response.headers.get("Content-Type", "unknown"),
+            re.sub(r"\s+", " ", body)[:500] or "<empty>",
+        )
+
         if response.status_code != 200:
+            detail = re.sub(r"\s+", " ", body).strip()[:900]
+            service_name = "Litterbox" if is_temporary else "Catbox"
             raise StorageUploadError(
-                f"Storage service returned HTTP {response.status_code}: {body[:900]}"
+                f"{service_name} returned HTTP {response.status_code}: "
+                f"{detail or 'empty response'}"
             )
 
+        # Catbox returns a plain-text URL, not a JSON document.
         match = re.search(r"https?://[^\s\"'<>]+", body)
         if match:
             direct_url = match.group(0).rstrip(".,);]")
-            parsed = urlparse(direct_url)
-            if parsed.scheme in ("https", "http") and parsed.netloc:
-                return direct_url, is_temporary
+            if is_temporary:
+                parsed = urlparse(direct_url)
+                if parsed.scheme in ("https", "http") and parsed.netloc:
+                    return direct_url, True
+            elif _valid_catbox_url(direct_url):
+                return direct_url, False
 
-        detail = body[:900] if body else "The storage service returned an empty response."
-        raise StorageUploadError("Storage service did not return a file URL: " + detail)
+        detail = re.sub(r"\s+", " ", body).strip()[:900]
+        if not detail:
+            detail = "The storage service returned an empty response."
+        service_name = "Litterbox" if is_temporary else "Catbox"
+        raise StorageUploadError(
+            f"{service_name} did not return a valid file URL. Provider response: {detail}"
+        )
 
+    except StorageUploadError:
+        raise
     except requests.RequestException as exc:
-        raise StorageUploadError(f"File upload network error: {exc}") from exc
+        service_name = "Litterbox" if is_temporary else "Catbox"
+        raise StorageUploadError(
+            f"{service_name} network error: {type(exc).__name__}: {exc}"
+        ) from exc
     finally:
         session.close()
 
@@ -702,11 +771,9 @@ def get_fb_session() -> aiohttp.ClientSession:
     return _fb_session
 
 
-
 async def close_fb_session():
     if _fb_session is not None and not _fb_session.closed:
         await _fb_session.close()
-
 
 
 async def fb_request(method: str, path: str, data: Any = None) -> Any:
@@ -730,10 +797,8 @@ async def fb_request(method: str, path: str, data: Any = None) -> Any:
         raise FirebaseError(f"Firebase request failed: {exc}") from exc
 
 
-
 def generate_api_key() -> str:
     return API_KEY_PREFIX + secrets.token_hex(20)
-
 
 
 async def get_or_create_account(
@@ -773,7 +838,6 @@ async def get_or_create_account(
         return api_key
 
 
-
 async def verify_api_key(api_key: str) -> Optional[int]:
     """key ঠিক হলে মালিকের chat_id, ভুল হলে None। Firebase সমস্যা হলে FirebaseError।"""
 
@@ -794,7 +858,6 @@ async def verify_api_key(api_key: str) -> Optional[int]:
     return None
 
 
-
 def extract_api_key(request: web.Request) -> str:
     key = request.headers.get("X-API-Key", "").strip()
 
@@ -808,7 +871,6 @@ def extract_api_key(request: web.Request) -> str:
         key = request.query.get("api_key", "").strip()
 
     return key
-
 
 
 async def process_file(
@@ -873,7 +935,6 @@ async def process_file(
             result["shorten_error"] = str(exc)[:500]
 
     return result
-
 
 
 PLACEHOLDER_KEY = "YOUR_API_KEY"
@@ -1018,7 +1079,6 @@ button,input{font:inherit}button{cursor:pointer}.top{position:sticky;top:0;z-ind
     for marker, value in replacements.items():
         page = page.replace(marker, value)
     return page
-
 
 
 CORS_HEADERS = {
@@ -1174,9 +1234,9 @@ async def api_upload_body(
                 )
             except StorageUploadError as exc:
                 logger.warning("API upload failed: %s", exc)
-                return json_error(
-                    "The DropLink upload service failed. Please try again later.", 502
-                )
+                # Surface the upstream provider's status/body so the client can
+                # distinguish Catbox rejection from a DropLink/hosting network error.
+                return json_error(f"Upload failed: {str(exc)[:1200]}", 502)
 
     result["success"] = True
     result["quota"] = quota
@@ -1395,6 +1455,7 @@ async def handle_upload_message(event: Any) -> None:
                     "☁️ Uploading through DropLink...\n"
                     f"📄 {filename}\n📦 {human_size(actual_size)}",
                 )
+
                 async def on_shortening():
                     await edit_status(status, "🔗 Creating your DropLink short URL...")
 
@@ -1530,6 +1591,8 @@ async def main() -> None:
     ]
     if BOT_TOKEN == "PASTE_NEW_BOT_TOKEN_HERE":
         missing.append("BOT_TOKEN (paste a newly generated token into server.py)")
+    if API_HASH == "PASTE_TELEGRAM_API_HASH_HERE":
+        missing.append("API_HASH (paste the Telegram API hash into server.py)")
     if not API_ID:
         missing.append("API_ID")
     if missing:
@@ -1555,4 +1618,3 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("Server stopped")
-
