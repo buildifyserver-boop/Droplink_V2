@@ -45,7 +45,7 @@ from telethon.errors import FloodWaitError
 
 # Configuration is intentionally hardcoded as requested.
 # Keep this source private: it contains bot and browser-session credentials.
-BOT_TOKEN = "9190866067:AAGZMQeTP488SGi1G0kH8DXnNANxRSr__n4"
+BOT_TOKEN = "9176806261:AAEnhTDECoy56lamHVvZIaSz-ROPdpJ-CpU"
 API_ID = 38149523
 API_HASH = "db90cbbbd596fab9f212bf8e741bbbac"
 
@@ -88,42 +88,11 @@ PROGRESS_UPDATE_SECONDS = 5
 # It is a concurrency guard only, not a daily quota or request-rate limit.
 MAX_CONCURRENT_UPLOADS = 1
 
+CATBOX_HOME = "https://catbox.moe/"
 CATBOX_UPLOAD_URL = "https://catbox.moe/user/api.php"
 LITTERBOX_UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
-
-# Static, non-session headers modeled on the supplied Reqable HTTP request.
-# Do not add a copied PHPSESSID here: session cookies are credentials and can expire.
-# requests/urllib3 sends HTTP/1.1 by default.
-CATBOX_CHROME_VERSION = "158"
-CATBOX_USER_AGENT = (
-    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
-    f"(KHTML, like Gecko) Chrome/{CATBOX_CHROME_VERSION}.0.0.0 Mobile Safari/537.36"
-)
-CATBOX_HEADERS = {
-    "User-Agent": CATBOX_USER_AGENT,
-    "Accept": "application/json",
-    # requests reliably supports gzip/deflate by default. Do not advertise br/zstd
-    # unless matching decoders are installed and verified.
-    "Accept-Encoding": "gzip, deflate",
-    "sec-ch-ua-platform": '"Android"',
-    "Cache-Control": "no-cache",
-    "sec-ch-ua": (
-        f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
-        f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
-    ),
-    "sec-ch-ua-mobile": "?1",
-    "X-Requested-With": "XMLHttpRequest",
-    "Origin": "https://catbox.moe",
-    "Sec-Fetch-Site": "same-origin",
-    "Sec-Fetch-Mode": "cors",
-    "Sec-Fetch-Dest": "empty",
-    "Referer": "https://catbox.moe/",
-    "Accept-Language": "en-US,en;q=0.9",
-}
-
-# Litterbox uses its own endpoint; keep its independent generic headers.
 BROWSER_HEADERS = {
-    "User-Agent": CATBOX_USER_AGENT,
+    "User-Agent": "Mozilla/5.0 (compatible; DropLinkServer/2.0)",
     "Accept": "*/*",
 }
 IMGBB_HOME = "https://imgbb.com/"
@@ -579,16 +548,9 @@ def upload_to_storage(
     filename: str,
     progress_callback: Optional[Callable[[Any], None]] = None,
 ) -> tuple[str, bool]:
-    """Upload images to ImgBB, regular files to Catbox, and large files to Litterbox.
-
-    Catbox uploads go directly to its documented multipart API. No homepage
-    preflight, session scraping, hard-coded session credential, or guessed
-    credential values are used. Anonymous API uploads do not require a userhash.
-    """
+    """Images <=32 MB go to ImgBB; other/oversized files keep old storage route."""
     size = file_path.stat().st_size
 
-    if size <= 0:
-        raise StorageUploadError("The selected file is empty.")
     if size > TEMP_STORAGE_LIMIT:
         raise StorageUploadError(
             f"The maximum file size is 1 GB. Your file is {human_size(size)}."
@@ -600,95 +562,54 @@ def upload_to_storage(
     is_temporary = size > REGULAR_STORAGE_LIMIT or (
         filename.lower().endswith(".gif") and size > 20 * 1_000_000
     )
-    mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
     if is_temporary:
         upload_url = LITTERBOX_UPLOAD_URL
-        fields = [
-            ("reqtype", "fileupload"),
-            ("time", TEMP_STORAGE_LIFETIME),
-        ]
-        headers = dict(BROWSER_HEADERS)
-        service_name = "Litterbox"
+        form_fields = {"reqtype": "fileupload", "time": TEMP_STORAGE_LIFETIME}
     else:
         upload_url = CATBOX_UPLOAD_URL
-        # Catbox's documented anonymous upload format: reqtype + fileToUpload.
-        # userhash is optional and is deliberately omitted for anonymous uploads.
-        fields = [("reqtype", "fileupload")]
-        headers = dict(CATBOX_HEADERS)
-        service_name = "Catbox"
+        form_fields = {"reqtype": "fileupload", "userhash": ""}
 
-    last_connect_error: Optional[BaseException] = None
+    mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
-    # Retry only a connection-establishment timeout. A read timeout is not retried,
-    # because the provider may already have accepted the uploaded file.
-    for attempt in range(1, 3):
-        try:
-            with requests.Session() as session:
-                session.headers.update(headers)
+    # Catbox/Litterbox upload is sent directly: no homepage GET, cookie
+    # collection, or browser session is used for these storage providers.
+    try:
+        with file_path.open("rb") as file_handle:
+            fields = dict(form_fields)
+            fields["fileToUpload"] = (filename, file_handle, mime_type)
+            encoder = MultipartEncoder(fields=fields)
+            monitor = MultipartEncoderMonitor(encoder, progress_callback)
 
-                with file_path.open("rb") as file_handle:
-                    request_fields = list(fields)
-                    request_fields.append(
-                        ("fileToUpload", (filename, file_handle, mime_type))
-                    )
-                    encoder = MultipartEncoder(fields=request_fields)
-                    monitor = MultipartEncoderMonitor(encoder, progress_callback)
-                    request_headers = dict(headers)
-                    request_headers["Content-Type"] = monitor.content_type
-
-                    response = session.post(
-                        upload_url,
-                        data=monitor,
-                        headers=request_headers,
-                        timeout=REQUEST_TIMEOUT,
-                        allow_redirects=True,
-                    )
-
-                body = (response.text or "").strip()
-                if response.status_code != 200:
-                    detail = re.sub(r"\s+", " ", body).strip()[:900]
-                    raise StorageUploadError(
-                        f"{service_name} returned HTTP {response.status_code}: "
-                        f"{detail or 'empty response'}"
-                    )
-
-                # Catbox responds with a plain-text direct URL.
-                match = re.search(r"https?://[^\s\"'<>]+", body)
-                if match:
-                    direct_url = match.group(0).rstrip(".,);]")
-                    parsed = urlparse(direct_url)
-                    host = (parsed.hostname or "").lower()
-                    if parsed.scheme == "https" and parsed.netloc:
-                        if is_temporary or host == "files.catbox.moe" or host.endswith(".catbox.moe"):
-                            return direct_url, is_temporary
-
-                detail = re.sub(r"\s+", " ", body).strip()[:900]
-                raise StorageUploadError(
-                    f"{service_name} did not return a valid file URL: "
-                    f"{detail or 'empty response'}"
-                )
-
-        except requests.exceptions.ConnectTimeout as exc:
-            last_connect_error = exc
-            if attempt >= 2:
-                break
-            logger.warning(
-                "%s connection timed out before connection was established; retrying once",
-                service_name,
+            response = requests.post(
+                upload_url,
+                data=monitor,
+                headers={
+                    **BROWSER_HEADERS,
+                    "Content-Type": monitor.content_type,
+                    "Accept": "*/*",
+                },
+                timeout=REQUEST_TIMEOUT,
             )
-            time.sleep(3)
-        except requests.RequestException as exc:
+
+        body = response.text.strip()
+        if response.status_code != 200:
             raise StorageUploadError(
-                f"{service_name} network error: {type(exc).__name__}: {exc}"
-            ) from exc
+                f"Storage service returned HTTP {response.status_code}: {body[:700]}"
+            )
 
-    if last_connect_error is not None:
-        raise StorageUploadError(
-            f"{service_name} connection timed out after 2 attempts: {last_connect_error}"
-        ) from last_connect_error
+        match = re.search(r"https?://[^\s\"'<>]+", body)
+        if match:
+            direct_url = match.group(0).rstrip(".,);]")
+            parsed = urlparse(direct_url)
+            if parsed.scheme in ("https", "http") and parsed.netloc:
+                return direct_url, is_temporary
 
-    raise StorageUploadError(f"{service_name} upload failed for an unknown reason.")
+        detail = body[:900] if body else "The storage service returned an empty response."
+        raise StorageUploadError("Storage service did not return a file URL: " + detail)
+
+    except requests.RequestException as exc:
+        raise StorageUploadError(f"File upload network error: {exc}") from exc
 
 
 
