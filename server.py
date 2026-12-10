@@ -648,10 +648,10 @@ def upload_to_storage(
             session.headers.update(CATBOX_PAGE_HEADERS)
             try:
                 home = session.get(
-                    CATBOX_HOME,
-                    timeout=(20, 60),
-                    allow_redirects=True,
-                )
+    CATBOX_HOME,
+    timeout=(60, 120),
+    allow_redirects=True,
+)
             except requests.RequestException as exc:
                 raise StorageUploadError(
                     f"Catbox session request failed: {type(exc).__name__}: {exc}"
