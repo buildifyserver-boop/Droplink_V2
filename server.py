@@ -1,4 +1,3 @@
-
 """DropLink File Server — simplified low-overhead edition.
 
 Retained:
@@ -43,9 +42,10 @@ from telethon import Button, TelegramClient, events
 from telethon.errors import FloodWaitError
 
 
+
 # Configuration is intentionally hardcoded as requested.
 # Keep this source private: it contains bot and browser-session credentials.
-BOT_TOKEN = "9176806261:AAEnhTDECoy56lamHVvZIaSz-ROPdpJ-CpU"
+BOT_TOKEN = "9190866067:AAGZMQeTP488SGi1G0kH8DXnNANxRSr__n4"
 API_ID = 38149523
 API_HASH = "db90cbbbd596fab9f212bf8e741bbbac"
 
@@ -71,6 +71,7 @@ FIREBASE_DB_URL = FIREBASE_CONFIG["databaseURL"].rstrip("/")
 FIREBASE_DB_SECRET = ""
 
 
+
 # API and upload settings. These are per-file/storage constraints, not daily quotas.
 API_KEY_PREFIX = "dl_"
 API_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{16,80}$")
@@ -87,63 +88,40 @@ PROGRESS_UPDATE_SECONDS = 5
 # It is a concurrency guard only, not a daily quota or request-rate limit.
 MAX_CONCURRENT_UPLOADS = 1
 
-CATBOX_HOME = "https://catbox.moe/"
 CATBOX_UPLOAD_URL = "https://catbox.moe/user/api.php"
 LITTERBOX_UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
 
-# The successful Reqable capture used an Android Chrome 158 user-agent.
-# User-Agent/client-hint values describe the HTTP client; Catbox does not issue them.
-# Update this value only after testing a newer browser profile.
+# Static, non-session headers modeled on the supplied Reqable HTTP request.
+# Do not add a copied PHPSESSID here: session cookies are credentials and can expire.
+# requests/urllib3 sends HTTP/1.1 by default.
 CATBOX_CHROME_VERSION = "158"
 CATBOX_USER_AGENT = (
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
     f"(KHTML, like Gecko) Chrome/{CATBOX_CHROME_VERSION}.0.0.0 Mobile Safari/537.36"
 )
-CATBOX_CHROME_HINT = (
-    f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
-    f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
-)
-
-# First request: open Catbox's homepage to let the server issue a fresh session cookie.
-# requests.Session keeps Set-Cookie values and sends them automatically on the POST.
-CATBOX_PAGE_HEADERS = {
-    "User-Agent": CATBOX_USER_AGENT,
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Encoding": "gzip, deflate",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-    "sec-ch-ua-platform": '"Android"',
-    "sec-ch-ua": CATBOX_CHROME_HINT,
-    "sec-ch-ua-mobile": "?1",
-    "Upgrade-Insecure-Requests": "1",
-    "Sec-Fetch-Site": "none",
-    "Sec-Fetch-Mode": "navigate",
-    "Sec-Fetch-User": "?1",
-    "Sec-Fetch-Dest": "document",
-}
-
-# Second request: mirror the headers in the successful Reqable POST capture.
-# Cookie is intentionally NOT hard-coded; the fresh value comes from the session above.
-CATBOX_UPLOAD_HEADERS = {
+CATBOX_HEADERS = {
     "User-Agent": CATBOX_USER_AGENT,
     "Accept": "application/json",
+    # requests reliably supports gzip/deflate by default. Do not advertise br/zstd
+    # unless matching decoders are installed and verified.
     "Accept-Encoding": "gzip, deflate",
     "sec-ch-ua-platform": '"Android"',
     "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-    "sec-ch-ua": CATBOX_CHROME_HINT,
+    "sec-ch-ua": (
+        f'"Chromium";v="{CATBOX_CHROME_VERSION}", '
+        f'"Not.A/Brand";v="24", "Google Chrome";v="{CATBOX_CHROME_VERSION}"'
+    ),
     "sec-ch-ua-mobile": "?1",
     "X-Requested-With": "XMLHttpRequest",
     "Origin": "https://catbox.moe",
     "Sec-Fetch-Site": "same-origin",
     "Sec-Fetch-Mode": "cors",
     "Sec-Fetch-Dest": "empty",
-    "Referer": CATBOX_HOME,
+    "Referer": "https://catbox.moe/",
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-# Litterbox is a separate endpoint; requests/urllib3 uses HTTP/1.1 by default.
+# Litterbox uses its own endpoint; keep its independent generic headers.
 BROWSER_HEADERS = {
     "User-Agent": CATBOX_USER_AGENT,
     "Accept": "*/*",
@@ -197,6 +175,7 @@ API_KEY_CACHE: dict[str, int] = {}
 UNLIMITED_QUOTA = {"premium": True, "used_today": None, "daily_limit": None}
 
 
+
 class StorageUploadError(RuntimeError):
     pass
 
@@ -224,9 +203,11 @@ def request_base_url(request: web.Request) -> Optional[str]:
     return f"{proto}://{host}"
 
 
+
 def get_base_url() -> Optional[str]:
     # No environment variables: use the public host observed from an incoming request.
     return SEEN_BASE_URL
+
 
 
 def parse_bool(value: Any, default: bool) -> bool:
@@ -244,10 +225,12 @@ def parse_bool(value: Any, default: bool) -> bool:
     return default
 
 
+
 def safe_filename(name: Optional[str], fallback: str = "file.bin") -> str:
     value = (name or fallback).replace("\\", "/").split("/")[-1]
     value = re.sub(r"[\x00-\x1f\x7f]", "_", value).strip(" .")
     return value or fallback
+
 
 
 def human_size(size: int) -> str:
@@ -262,6 +245,7 @@ def human_size(size: int) -> str:
         value /= 1000
 
     return f"{value:.1f} TB"
+
 
 
 def get_message_filename(message: Any) -> str:
@@ -282,11 +266,13 @@ def get_message_filename(message: Any) -> str:
     return safe_filename(f"file_{message.id}{extension}")
 
 
+
 def file_size_from_message(message: Any) -> int:
     try:
         return int(message.file.size or 0)
     except (AttributeError, TypeError, ValueError):
         return 0
+
 
 
 def slug_from_filename(filename: str, suffix: Optional[Any] = None) -> str:
@@ -316,8 +302,10 @@ def slug_from_filename(filename: str, suffix: Optional[Any] = None) -> str:
     return f"{slug_stem}{extension}"[:100]
 
 
+
 def slug_key(slug: str) -> str:
     return slug.replace(".", ",")
+
 
 
 async def create_short_link(
@@ -378,6 +366,7 @@ async def create_short_link(
     return f"{base_url.rstrip('/')}/{slug}"
 
 
+
 async def resolve_short_link(slug: str) -> Optional[str]:
     """slug-এর আসল URL ফেরত দেয়; না থাকলে None। Firebase সমস্যা হলে FirebaseError।"""
 
@@ -399,6 +388,7 @@ async def resolve_short_link(slug: str) -> Optional[str]:
             return target
 
     return None
+
 
 
 def is_image_file(filename: str, file_path: Optional[Path] = None) -> bool:
@@ -435,6 +425,7 @@ def is_image_file(filename: str, file_path: Optional[Path] = None) -> bool:
     return False
 
 
+
 def _extract_imgbb_auth_token(page_html: str) -> Optional[str]:
     """Extract the short-lived auth_token embedded in ImgBB website HTML."""
     patterns = (
@@ -447,6 +438,7 @@ def _extract_imgbb_auth_token(page_html: str) -> Optional[str]:
         if match:
             return match.group(1)
     return None
+
 
 
 def get_imgbb_auth_token(session: requests.Session) -> str:
@@ -475,6 +467,7 @@ def get_imgbb_auth_token(session: requests.Session) -> str:
     raise StorageUploadError(
         "The image upload could not be initialized. Please try again later."
     )
+
 
 
 def upload_to_imgbb(
@@ -580,23 +573,6 @@ def upload_to_imgbb(
         session.close()
 
 
-def _cookie_names(session: requests.Session) -> list[str]:
-    """Return cookie names only; never write cookie values to logs."""
-    try:
-        return sorted({cookie.name for cookie in session.cookies})
-    except Exception:
-        return []
-
-
-def _valid_catbox_url(value: str) -> bool:
-    parsed = urlparse(value)
-    host = (parsed.hostname or "").lower()
-    return (
-        parsed.scheme == "https"
-        and (host == "catbox.moe" or host.endswith(".catbox.moe"))
-        and bool(parsed.path)
-    )
-
 
 def upload_to_storage(
     file_path: Path,
@@ -605,13 +581,9 @@ def upload_to_storage(
 ) -> tuple[str, bool]:
     """Upload images to ImgBB, regular files to Catbox, and large files to Litterbox.
 
-    For Catbox, this reproduces the successful Reqable request shape:
-    - GET the Catbox homepage first and keep its fresh cookies in one Session;
-    - POST multipart/form-data to /user/api.php over HTTP/1.1;
-    - send the captured Android Chrome headers and repeated form fields;
-    - never hard-code PHPSESSID, because it expires and must be refreshed.
-
-    The caller retries once using a completely new Session if the provider fails.
+    Catbox uploads go directly to its documented multipart API. No homepage
+    preflight, session scraping, hard-coded session credential, or guessed
+    credential values are used. Anonymous API uploads do not require a userhash.
     """
     size = file_path.stat().st_size
 
@@ -630,134 +602,94 @@ def upload_to_storage(
     )
     mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
-    session = requests.Session()
-    try:
-        if is_temporary:
-            # Litterbox has its own API and expiration field; it does not use the
-            # Catbox website session or Catbox PHPSESSID.
-            session.headers.update(BROWSER_HEADERS)
-            fields = [
-                ("reqtype", "fileupload"),
-                ("time", TEMP_STORAGE_LIFETIME),
-            ]
-            upload_url = LITTERBOX_UPLOAD_URL
-            upload_headers = {"Accept": "*/*"}
-        else:
-            # Reqable's cookie is session-specific. Obtain a fresh one for every
-            # upload instead of reusing an expired value copied from a capture.
-            session.headers.update(CATBOX_PAGE_HEADERS)
-            try:
-                home = session.get(
-    CATBOX_HOME,
-    timeout=(60, 120),
-    allow_redirects=True,
-)
-            except requests.RequestException as exc:
-                raise StorageUploadError(
-                    f"Catbox session request failed: {type(exc).__name__}: {exc}"
-                ) from exc
+    if is_temporary:
+        upload_url = LITTERBOX_UPLOAD_URL
+        fields = [
+            ("reqtype", "fileupload"),
+            ("time", TEMP_STORAGE_LIFETIME),
+        ]
+        headers = dict(BROWSER_HEADERS)
+        service_name = "Litterbox"
+    else:
+        upload_url = CATBOX_UPLOAD_URL
+        # Catbox's documented anonymous upload format: reqtype + fileToUpload.
+        # userhash is optional and is deliberately omitted for anonymous uploads.
+        fields = [("reqtype", "fileupload")]
+        headers = dict(CATBOX_HEADERS)
+        service_name = "Catbox"
 
-            if home.status_code < 200 or home.status_code >= 400:
-                detail = re.sub(r"\s+", " ", home.text or "").strip()[:500]
+    last_connect_error: Optional[BaseException] = None
+
+    # Retry only a connection-establishment timeout. A read timeout is not retried,
+    # because the provider may already have accepted the uploaded file.
+    for attempt in range(1, 3):
+        try:
+            with requests.Session() as session:
+                session.headers.update(headers)
+
+                with file_path.open("rb") as file_handle:
+                    request_fields = list(fields)
+                    request_fields.append(
+                        ("fileToUpload", (filename, file_handle, mime_type))
+                    )
+                    encoder = MultipartEncoder(fields=request_fields)
+                    monitor = MultipartEncoderMonitor(encoder, progress_callback)
+                    request_headers = dict(headers)
+                    request_headers["Content-Type"] = monitor.content_type
+
+                    response = session.post(
+                        upload_url,
+                        data=monitor,
+                        headers=request_headers,
+                        timeout=REQUEST_TIMEOUT,
+                        allow_redirects=True,
+                    )
+
+                body = (response.text or "").strip()
+                if response.status_code != 200:
+                    detail = re.sub(r"\s+", " ", body).strip()[:900]
+                    raise StorageUploadError(
+                        f"{service_name} returned HTTP {response.status_code}: "
+                        f"{detail or 'empty response'}"
+                    )
+
+                # Catbox responds with a plain-text direct URL.
+                match = re.search(r"https?://[^\s\"'<>]+", body)
+                if match:
+                    direct_url = match.group(0).rstrip(".,);]")
+                    parsed = urlparse(direct_url)
+                    host = (parsed.hostname or "").lower()
+                    if parsed.scheme == "https" and parsed.netloc:
+                        if is_temporary or host == "files.catbox.moe" or host.endswith(".catbox.moe"):
+                            return direct_url, is_temporary
+
+                detail = re.sub(r"\s+", " ", body).strip()[:900]
                 raise StorageUploadError(
-                    f"Catbox homepage/session request returned HTTP {home.status_code}. "
-                    f"Response: {detail or 'empty response'}"
+                    f"{service_name} did not return a valid file URL: "
+                    f"{detail or 'empty response'}"
                 )
 
-            cookie_names = _cookie_names(session)
-            has_php_session = "PHPSESSID" in cookie_names
-            logger.info(
-                "Catbox preflight complete: status=%s final_url=%s cookie_names=%s php_session=%s",
-                home.status_code,
-                home.url,
-                cookie_names,
-                has_php_session,
+        except requests.exceptions.ConnectTimeout as exc:
+            last_connect_error = exc
+            if attempt >= 2:
+                break
+            logger.warning(
+                "%s connection timed out before connection was established; retrying once",
+                service_name,
             )
-            if not has_php_session:
-                logger.warning(
-                    "Catbox homepage did not issue PHPSESSID; continuing because the API may accept anonymous requests without it."
-                )
-
-            # Drop navigation-only headers from the homepage GET. Keep the cookie
-            # jar intact, then apply only the XHR headers used by the captured POST.
-            session.headers.clear()
-            session.headers.update(CATBOX_UPLOAD_HEADERS)
-
-            upload_url = CATBOX_UPLOAD_URL
-            # These duplicate fields mirror the Reqable capture provided by the
-            # user. Both copies intentionally have identical values.
-            fields = [
-                ("userhash", ""),
-                ("reqtype", "fileupload"),
-                ("reqtype", "fileupload"),
-                ("userhash", ""),
-            ]
-            upload_headers = dict(CATBOX_UPLOAD_HEADERS)
-
-        with file_path.open("rb") as file_handle:
-            multipart_fields = list(fields)
-            multipart_fields.append(
-                ("fileToUpload", (filename, file_handle, mime_type))
-            )
-            encoder = MultipartEncoder(fields=multipart_fields)
-            monitor = MultipartEncoderMonitor(encoder, progress_callback)
-            upload_headers["Content-Type"] = monitor.content_type
-
-            # requests uses urllib3's HTTP/1.1 transport. The same Session is
-            # critical: it automatically attaches the newly acquired PHPSESSID.
-            response = session.post(
-                upload_url,
-                data=monitor,
-                headers=upload_headers,
-                timeout=REQUEST_TIMEOUT,
-                allow_redirects=True,
-            )
-
-        body = (response.text or "").strip()
-        logger.info(
-            "%s upload response: HTTP %s; content_type=%s; body=%s",
-            "Litterbox" if is_temporary else "Catbox",
-            response.status_code,
-            response.headers.get("Content-Type", "unknown"),
-            re.sub(r"\s+", " ", body)[:500] or "<empty>",
-        )
-
-        if response.status_code != 200:
-            detail = re.sub(r"\s+", " ", body).strip()[:900]
-            service_name = "Litterbox" if is_temporary else "Catbox"
+            time.sleep(3)
+        except requests.RequestException as exc:
             raise StorageUploadError(
-                f"{service_name} returned HTTP {response.status_code}: "
-                f"{detail or 'empty response'}"
-            )
+                f"{service_name} network error: {type(exc).__name__}: {exc}"
+            ) from exc
 
-        # Catbox returns a plain-text URL, not a JSON document.
-        match = re.search(r"https?://[^\s\"'<>]+", body)
-        if match:
-            direct_url = match.group(0).rstrip(".,);]")
-            if is_temporary:
-                parsed = urlparse(direct_url)
-                if parsed.scheme in ("https", "http") and parsed.netloc:
-                    return direct_url, True
-            elif _valid_catbox_url(direct_url):
-                return direct_url, False
-
-        detail = re.sub(r"\s+", " ", body).strip()[:900]
-        if not detail:
-            detail = "The storage service returned an empty response."
-        service_name = "Litterbox" if is_temporary else "Catbox"
+    if last_connect_error is not None:
         raise StorageUploadError(
-            f"{service_name} did not return a valid file URL. Provider response: {detail}"
-        )
+            f"{service_name} connection timed out after 2 attempts: {last_connect_error}"
+        ) from last_connect_error
 
-    except StorageUploadError:
-        raise
-    except requests.RequestException as exc:
-        service_name = "Litterbox" if is_temporary else "Catbox"
-        raise StorageUploadError(
-            f"{service_name} network error: {type(exc).__name__}: {exc}"
-        ) from exc
-    finally:
-        session.close()
+    raise StorageUploadError(f"{service_name} upload failed for an unknown reason.")
+
 
 
 def get_fb_session() -> aiohttp.ClientSession:
@@ -771,9 +703,11 @@ def get_fb_session() -> aiohttp.ClientSession:
     return _fb_session
 
 
+
 async def close_fb_session():
     if _fb_session is not None and not _fb_session.closed:
         await _fb_session.close()
+
 
 
 async def fb_request(method: str, path: str, data: Any = None) -> Any:
@@ -797,8 +731,10 @@ async def fb_request(method: str, path: str, data: Any = None) -> Any:
         raise FirebaseError(f"Firebase request failed: {exc}") from exc
 
 
+
 def generate_api_key() -> str:
     return API_KEY_PREFIX + secrets.token_hex(20)
+
 
 
 async def get_or_create_account(
@@ -838,6 +774,7 @@ async def get_or_create_account(
         return api_key
 
 
+
 async def verify_api_key(api_key: str) -> Optional[int]:
     """key ঠিক হলে মালিকের chat_id, ভুল হলে None। Firebase সমস্যা হলে FirebaseError।"""
 
@@ -858,6 +795,7 @@ async def verify_api_key(api_key: str) -> Optional[int]:
     return None
 
 
+
 def extract_api_key(request: web.Request) -> str:
     key = request.headers.get("X-API-Key", "").strip()
 
@@ -871,6 +809,7 @@ def extract_api_key(request: web.Request) -> str:
         key = request.query.get("api_key", "").strip()
 
     return key
+
 
 
 async def process_file(
@@ -937,6 +876,7 @@ async def process_file(
     return result
 
 
+
 PLACEHOLDER_KEY = "YOUR_API_KEY"
 
 RESPONSE_EXAMPLE = """{
@@ -998,87 +938,32 @@ def py_example(base: str, api_key: str = PLACEHOLDER_KEY) -> str:
 
 def render_index_html(base: str) -> str:
     safe_base = html.escape(base)
-    endpoint = html.escape(base.rstrip("/") + "/api/upload/file")
-    curl_code = html.escape(curl_example(base))
-    js_code = html.escape(js_example(base))
-    python_code = html.escape(py_example(base))
-    response_code = html.escape(RESPONSE_EXAMPLE)
-    page = r"""<!doctype html>
+    return f"""<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f5f8ff">
-<title>DropLink — File Hosting</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DropLink File Server API</title>
 <style>
-:root{color-scheme:light;--blue:#2563eb;--blue2:#1d4ed8;--ink:#172033;--muted:#667085;--line:#e5eaf3;--surface:#fff;--soft:#f4f7fc;--green:#07865b;--red:#c93636;}
-*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:var(--ink);font:15px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-button,input{font:inherit}button{cursor:pointer}.top{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-.nav{max-width:1080px;margin:auto;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:-.5px}.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#3b82f6,#1d4ed8);display:grid;place-items:center;color:#fff;font-weight:900;box-shadow:0 5px 14px #2563eb35}.nav-right{display:flex;align-items:center;gap:10px}.status{font-size:12px;color:var(--green);font-weight:700;background:#eaf8f1;border-radius:30px;padding:6px 10px}.btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:10px 14px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:8px}.btn:hover{background:#f7f9fd}.btn-primary{background:var(--blue);color:#fff;border-color:var(--blue);box-shadow:0 5px 12px #2563eb25}.btn-primary:hover{background:var(--blue2);color:#fff}.btn:disabled{opacity:.55;cursor:not-allowed}.wrap{max-width:900px;margin:44px auto;padding:0 20px}.intro{text-align:center;margin-bottom:26px}.eyebrow{color:var(--blue);font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase}.intro h1{font-size:clamp(28px,5vw,42px);letter-spacing:-1.5px;line-height:1.15;margin:10px 0}.intro p{color:var(--muted);margin:0}.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 38px #10264b0a}.drop{border:1.7px dashed #b9c9e4;background:#f8faff;border-radius:15px;padding:36px 18px;text-align:center;transition:.18s}.drop.drag{background:#edf4ff;border-color:var(--blue)}.upload-icon{width:54px;height:54px;background:#e8f0ff;color:var(--blue);border-radius:16px;display:grid;place-items:center;margin:0 auto 12px}.drop h2{font-size:18px;margin:0 0 5px}.muted{color:var(--muted)}.small{font-size:12px}.fileline{margin-top:13px;font-size:13px;color:#344054;overflow-wrap:anywhere}.controls{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;margin-top:19px}.field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}.field input{width:100%;border:1px solid #d8deea;background:#fff;padding:12px 13px;border-radius:10px;outline:none}.field input:focus{border-color:#78a5ff;box-shadow:0 0 0 3px #2563eb17}.key-help{margin-top:7px;font-size:12px;color:var(--muted)}.key-help code{color:#334155}.options{display:flex;align-items:center;gap:8px;margin-top:16px;color:#475467;font-size:13px}.options input{accent-color:var(--blue);width:16px;height:16px}.progress-wrap{margin-top:18px;display:none}.progress-top{display:flex;justify-content:space-between;font-size:12px;color:#475467;margin-bottom:7px}.bar{height:8px;border-radius:9px;background:#e9edf5;overflow:hidden}.bar>span{display:block;height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#2563eb);transition:width .15s}.result{display:none;margin-top:18px;border:1px solid #ccebdd;background:#f2fbf6;border-radius:13px;padding:15px}.result h3{margin:0 0 10px;color:#08734f;font-size:15px}.result-row{display:flex;gap:8px;align-items:center;margin-top:8px}.result-row input{min-width:0;flex:1;border:1px solid #dce9e2;border-radius:8px;padding:9px;background:#fff;color:#194b3a;font-size:12px}.copy{padding:9px 11px;border-radius:8px;font-size:12px}.error{display:none;margin-top:15px;padding:12px;border:1px solid #f0cccc;background:#fff6f6;color:var(--red);border-radius:10px;font-size:13px;overflow-wrap:anywhere}.foot{text-align:center;color:#98a2b3;font-size:12px;margin:20px 0 34px}.overlay{display:none;position:fixed;inset:0;background:#10182880;z-index:20;padding:20px;overflow:auto}.modal{max-width:850px;margin:35px auto;background:#fff;border-radius:17px;box-shadow:0 24px 80px #10182835;overflow:hidden}.modal-head{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff}.modal-head h2{margin:0;font-size:18px}.modal-body{padding:20px 22px}.doc-block{border:1px solid var(--line);border-radius:12px;margin:13px 0;overflow:hidden}.doc-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;background:#f8faff;font-weight:750;font-size:13px}.doc-block pre{margin:0;padding:14px;background:#111827;color:#e5edff;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}.doc-text{padding:13px;color:#475467;font-size:13px}.endpoint{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.endpoint code{background:#eef4ff;padding:7px 9px;border-radius:7px;overflow-wrap:anywhere}.tag{display:inline-block;padding:3px 8px;background:#eaf1ff;color:#1d4ed8;border-radius:20px;font-size:11px;font-weight:800}.close{font-size:22px;line-height:1;padding:5px 9px}.hidden-input{display:none!important}@media(max-width:650px){.wrap{margin:28px auto}.panel{padding:16px}.controls{grid-template-columns:1fr}.controls .btn{width:100%}.status{display:none}.drop{padding:28px 12px}.modal{margin:0 auto}.overlay{padding:10px}.modal-body{padding:14px}.nav{padding:12px 15px}}
-</style>
-</head>
-<body>
-<header class="top"><div class="nav"><div class="brand"><div class="logo">D</div><span>DropLink</span></div><div class="nav-right"><span class="status">● Service online</span><button class="btn" id="settingsBtn" type="button">⚙ Settings & API Docs</button></div></div></header>
-<main class="wrap">
-<section class="intro"><div class="eyebrow">Simple · Fast · Direct</div><h1>Upload and share files</h1><p>Upload a file and get a shareable link in a few steps.</p></section>
-<section class="panel">
-<div class="drop" id="dropZone"><div class="upload-icon"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M20 16.5v2A1.5 1.5 0 0 1 18.5 20h-13A1.5 1.5 0 0 1 4 18.5v-2"/></svg></div><h2>Choose a file to upload</h2><p class="muted small">Select a file or drag and drop it here · Maximum size: 1 GB</p><button class="btn btn-primary" id="chooseBtn" type="button">Choose file</button><input id="fileInput" class="hidden-input" type="file"><div class="fileline" id="fileName">No file selected</div></div>
-<div class="controls"><div class="field"><label for="apiKey">Your API Key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Get your API key from the DropLink Telegram bot"><div class="key-help">Use <code>/key</code> in the Telegram bot to get your key.</div></div><button class="btn btn-primary" id="uploadBtn" type="button" disabled>Upload file ↗</button></div>
-<label class="options"><input type="checkbox" id="shorten" checked> Create a DropLink short URL when available</label>
-<div class="progress-wrap" id="progressWrap"><div class="progress-top"><span id="progressLabel">Preparing upload…</span><strong id="progressPct">0%</strong></div><div class="bar"><span id="progressBar"></span></div></div>
-<div class="error" id="errorBox"></div>
-<div class="result" id="resultBox"><h3>✓ Upload completed</h3><div class="muted small">Share link</div><div class="result-row"><input id="shareUrl" readonly><button class="btn copy" data-copy-target="shareUrl" type="button">Copy</button></div><div class="muted small" style="margin-top:12px">Direct file link</div><div class="result-row"><input id="directUrl" readonly><button class="btn copy" data-copy-target="directUrl" type="button">Copy</button></div></div>
-</section>
-<div class="foot">DropLink File Server · <a href="/health" style="color:#667085">System status</a></div>
-</main>
-<div class="overlay" id="settingsOverlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle"><section class="modal"><div class="modal-head"><h2 id="settingsTitle">Settings & API Documentation</h2><button class="btn close" id="closeSettings" type="button" aria-label="Close">×</button></div><div class="modal-body"><p class="muted" style="margin-top:0">Use the API key issued by the Telegram bot. Keep it private. API authentication supports the header, Bearer token, or query parameter.</p><div class="endpoint"><span class="tag">POST</span><code>__ENDPOINT__</code><button class="btn copy" id="copyEndpoint" type="button">Copy endpoint</button></div><div class="doc-block"><div class="doc-title"><span>Authentication & request</span><button class="btn copy" data-copy-text="X-API-Key: YOUR_API_KEY&#10;Content-Type: multipart/form-data&#10;Form field: file (required)&#10;Optional: shorten=true or false" type="button">Copy</button></div><div class="doc-text">Header: <code>X-API-Key: YOUR_API_KEY</code> or <code>Authorization: Bearer YOUR_API_KEY</code><br>Body: <code>multipart/form-data</code> with <code>file</code>. Optional <code>shorten=true|false</code>. Alternate endpoint: <code>POST __BASE_URL__/api/upload</code>.</div></div><div class="doc-block"><div class="doc-title"><span>cURL example</span><button class="btn copy" data-copy-source="curlCode" type="button">Copy</button></div><pre id="curlCode">__CURL_CODE__</pre></div><div class="doc-block"><div class="doc-title"><span>JavaScript example</span><button class="btn copy" data-copy-source="jsCode" type="button">Copy</button></div><pre id="jsCode">__JS_CODE__</pre></div><div class="doc-block"><div class="doc-title"><span>Python example</span><button class="btn copy" data-copy-source="pythonCode" type="button">Copy</button></div><pre id="pythonCode">__PYTHON_CODE__</pre></div><div class="doc-block"><div class="doc-title"><span>Success response structure</span><button class="btn copy" data-copy-source="responseCode" type="button">Copy</button></div><pre id="responseCode">__RESPONSE_CODE__</pre></div><button class="btn btn-primary" id="copyAllDocs" type="button" style="width:100%;margin-top:8px">Copy all API documentation</button><p class="muted small">Maximum individual file size: 1 GB. Files routed to temporary storage expire after 72 hours. <code>GET /health</code> checks the service.</p></div></section></div>
-<script>
-(() => {
- const fileInput=document.getElementById('fileInput'), chooseBtn=document.getElementById('chooseBtn'), uploadBtn=document.getElementById('uploadBtn'), dropZone=document.getElementById('dropZone');
- const fileName=document.getElementById('fileName'), progressWrap=document.getElementById('progressWrap'), progressBar=document.getElementById('progressBar'), progressPct=document.getElementById('progressPct'), progressLabel=document.getElementById('progressLabel');
- const errorBox=document.getElementById('errorBox'), resultBox=document.getElementById('resultBox'), apiKey=document.getElementById('apiKey');
- const baseUrl=__BASE_JSON__, endpoint=baseUrl+'/api/upload/file'; let selectedFile=null;
- function chooseFile(file){ selectedFile=file||null; fileName.textContent=selectedFile?`${selectedFile.name} · ${(selectedFile.size/1e6).toFixed(2)} MB`:'No file selected'; uploadBtn.disabled=!selectedFile; errorBox.style.display='none'; resultBox.style.display='none'; }
- chooseBtn.addEventListener('click',()=>fileInput.click()); dropZone.addEventListener('click',e=>{if(e.target===dropZone||e.target.closest('.upload-icon')||e.target.closest('h2')||e.target.closest('p'))fileInput.click();});
- fileInput.addEventListener('change',()=>chooseFile(fileInput.files[0]));
- ['dragenter','dragover'].forEach(evt=>dropZone.addEventListener(evt,e=>{e.preventDefault();dropZone.classList.add('drag');}));
- ['dragleave','drop'].forEach(evt=>dropZone.addEventListener(evt,e=>{e.preventDefault();dropZone.classList.remove('drag');}));
- dropZone.addEventListener('drop',e=>chooseFile(e.dataTransfer.files[0]));
- uploadBtn.addEventListener('click',()=>{
-   if(!selectedFile)return; const key=apiKey.value.trim(); if(!key){errorBox.textContent='Enter your API key first. Get it from the Telegram bot using /key.';errorBox.style.display='block';apiKey.focus();return;}
-   if(selectedFile.size>1000000000){errorBox.textContent='The maximum file size is 1 GB.';errorBox.style.display='block';return;}
-   const fd=new FormData();fd.append('file',selectedFile,selectedFile.name);fd.append('shorten',document.getElementById('shorten').checked?'true':'false');
-   const xhr=new XMLHttpRequest();xhr.open('POST',endpoint,true);xhr.setRequestHeader('X-API-Key',key);xhr.timeout=1200000;
-   uploadBtn.disabled=true;progressWrap.style.display='block';errorBox.style.display='none';resultBox.style.display='none';progressBar.style.width='0%';progressPct.textContent='0%';progressLabel.textContent='Uploading…';
-   xhr.upload.onprogress=e=>{if(e.lengthComputable){const pct=Math.round(e.loaded/e.total*100);progressBar.style.width=pct+'%';progressPct.textContent=pct+'%';progressLabel.textContent=pct>=100?'Processing on server…':'Uploading file…';}};
-   xhr.onload=()=>{uploadBtn.disabled=false;let data={};try{data=JSON.parse(xhr.responseText||'{}')}catch(_){data={error:xhr.responseText||'Invalid server response'}}
-     if(xhr.status>=200&&xhr.status<300&&data.success){progressBar.style.width='100%';progressPct.textContent='100%';progressLabel.textContent='Completed';document.getElementById('shareUrl').value=data.url||data.direct_url||'';document.getElementById('directUrl').value=data.direct_url||'';resultBox.style.display='block';}
-     else{errorBox.textContent=data.error||data.message||`Upload failed (HTTP ${xhr.status}).`;errorBox.style.display='block';progressLabel.textContent='Upload failed';}}
-   ;xhr.onerror=()=>{uploadBtn.disabled=false;errorBox.textContent='Network error. Check the server and try again.';errorBox.style.display='block';progressLabel.textContent='Upload failed';};
-   xhr.ontimeout=()=>{uploadBtn.disabled=false;errorBox.textContent='The upload request timed out. Please try again.';errorBox.style.display='block';};xhr.send(fd);
- });
- async function copyText(value,button){try{await navigator.clipboard.writeText(value);const old=button.textContent;button.textContent='Copied ✓';setTimeout(()=>button.textContent=old,1300);}catch(_){const ta=document.createElement('textarea');ta.value=value;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();button.textContent='Copied ✓';setTimeout(()=>button.textContent='Copy',1300);}}
- document.querySelectorAll('[data-copy-target]').forEach(b=>b.addEventListener('click',()=>copyText(document.getElementById(b.dataset.copyTarget).value,b)));
- document.querySelectorAll('[data-copy-source]').forEach(b=>b.addEventListener('click',()=>copyText(document.getElementById(b.dataset.copySource).textContent,b)));
- document.querySelectorAll('[data-copy-text]').forEach(b=>b.addEventListener('click',()=>copyText(b.dataset.copyText,b)));
- document.getElementById('copyEndpoint').addEventListener('click',e=>copyText(endpoint,e.currentTarget));
- const overlay=document.getElementById('settingsOverlay');document.getElementById('settingsBtn').addEventListener('click',()=>overlay.style.display='block');document.getElementById('closeSettings').addEventListener('click',()=>overlay.style.display='none');overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.style.display='none';});document.addEventListener('keydown',e=>{if(e.key==='Escape')overlay.style.display='none';});
- document.getElementById('copyAllDocs').addEventListener('click',e=>{const all=[`DropLink API Documentation\nBase URL: ${baseUrl}\nUpload endpoint: ${endpoint}\nMethod: POST\nAuthentication: X-API-Key: YOUR_API_KEY\nBody: multipart/form-data; file is required; shorten=true|false is optional`,`cURL\n${document.getElementById('curlCode').textContent}`,`JavaScript\n${document.getElementById('jsCode').textContent}`,`Python\n${document.getElementById('pythonCode').textContent}`,`Success response\n${document.getElementById('responseCode').textContent}`].join('\n\n');copyText(all,e.currentTarget);});
-})();
-</script>
+:root{{color-scheme:dark}}*{{box-sizing:border-box}}body{{font:15px/1.65 system-ui,sans-serif;max-width:820px;margin:24px auto;padding:0 16px;background:#10131a;color:#e8ebf2}}
+h1{{font-size:1.6rem}}h2{{font-size:1.1rem;color:#aebcff;margin-top:26px}}.card{{background:#191e29;border:1px solid #30394b;border-radius:12px;padding:16px;margin:16px 0}}
+code,pre{{font-family:ui-monospace,monospace;background:#202737;border-radius:7px}}code{{padding:2px 5px}}pre{{padding:14px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}}a{{color:#9bb0ff}}
+</style></head><body>
+<h1>☁️ DropLink File Server API</h1>
+<p>Base URL: <code>{safe_base}</code></p>
+<div class="card">File hosting API. Get your persistent API key from the Telegram bot using <code>/start</code> or <code>/key</code>.</div>
+<h2>Upload endpoint</h2>
+<p><code>POST {safe_base}/api/upload/file</code> or <code>POST {safe_base}/api/upload</code></p>
+<p>Body: <code>multipart/form-data</code>. Required field: <code>file</code>. Optional field/query: <code>shorten=true|false</code> (default true).</p>
+<h2>Authentication</h2>
+<ul><li><code>X-API-Key: YOUR_API_KEY</code></li><li><code>Authorization: Bearer YOUR_API_KEY</code></li><li>Query parameter: <code>?api_key=YOUR_API_KEY</code></li></ul>
+<h2>Examples</h2>
+<h3>cURL</h3><pre>{html.escape(curl_example(base))}</pre>
+<h3>JavaScript</h3><pre>{html.escape(js_example(base))}</pre>
+<h3>Python</h3><pre>{html.escape(py_example(base))}</pre>
+<h2>Success response</h2><pre>{html.escape(RESPONSE_EXAMPLE)}</pre>
+<p>Maximum individual file size: 1 GB. Files above 200 MB are temporary and expire after 72 hours.</p>
+<p>Health check: <code>GET {safe_base}/health</code></p>
 </body></html>"""
-    replacements = {
-        "__BASE_URL__": safe_base,
-        "__ENDPOINT__": endpoint,
-        "__CURL_CODE__": curl_code,
-        "__JS_CODE__": js_code,
-        "__PYTHON_CODE__": python_code,
-        "__RESPONSE_CODE__": response_code,
-        "__BASE_JSON__": json.dumps(base.rstrip("/")),
-    }
-    for marker, value in replacements.items():
-        page = page.replace(marker, value)
-    return page
 
 
 CORS_HEADERS = {
@@ -1234,9 +1119,9 @@ async def api_upload_body(
                 )
             except StorageUploadError as exc:
                 logger.warning("API upload failed: %s", exc)
-                # Surface the upstream provider's status/body so the client can
-                # distinguish Catbox rejection from a DropLink/hosting network error.
-                return json_error(f"Upload failed: {str(exc)[:1200]}", 502)
+                return json_error(
+                    "The DropLink upload service failed. Please try again later.", 502
+                )
 
     result["success"] = True
     result["quota"] = quota
@@ -1455,7 +1340,6 @@ async def handle_upload_message(event: Any) -> None:
                     "☁️ Uploading through DropLink...\n"
                     f"📄 {filename}\n📦 {human_size(actual_size)}",
                 )
-
                 async def on_shortening():
                     await edit_status(status, "🔗 Creating your DropLink short URL...")
 
@@ -1589,10 +1473,6 @@ async def main() -> None:
             ("FIREBASE_DB_URL", FIREBASE_DB_URL),
         ) if not value
     ]
-    if BOT_TOKEN == "PASTE_NEW_BOT_TOKEN_HERE":
-        missing.append("BOT_TOKEN (paste a newly generated token into server.py)")
-    if API_HASH == "PASTE_TELEGRAM_API_HASH_HERE":
-        missing.append("API_HASH (paste the Telegram API hash into server.py)")
     if not API_ID:
         missing.append("API_ID")
     if missing:
@@ -1618,3 +1498,4 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("Server stopped")
+
