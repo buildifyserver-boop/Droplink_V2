@@ -1,9 +1,4 @@
-# Async web server and Firebase Realtime Database REST requests
 aiohttp>=3.9,<4
-
-# HTTP/1.1 requests and streaming multipart uploads (Catbox / ImgBB)
 requests>=2.31,<3
 requests-toolbelt>=1.0,<2
-
-# Telegram bot client
 Telethon>=1.36,<2
