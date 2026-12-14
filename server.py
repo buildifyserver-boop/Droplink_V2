@@ -6,7 +6,7 @@ Retained:
 - Existing API-key authentication and multipart request format
 - Existing success JSON field structure
 - Short-link creation and redirect routes
-- ImgBB / Catbox / Litterbox upload pipeline
+- Catbox / Litterbox upload pipeline
 
 Removed:
 - Website publishing
@@ -94,26 +94,6 @@ LITTERBOX_UPLOAD_URL = "https://litterbox.catbox.moe/resources/internals/api.php
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DropLinkServer/2.0)",
     "Accept": "*/*",
-}
-IMGBB_HOME = "https://imgbb.com/"
-IMGBB_UPLOAD_PAGE = "https://imgbb.com/upload"
-IMGBB_JSON_URL = "https://imgbb.com/json"
-IMGBB_MAX_IMAGE_BYTES = 32 * 1_000_000
-IMGBB_TIMEOUT = (25, 180)
-IMAGE_EXTENSIONS = {
-    ".apng", ".avif", ".bmp", ".gif", ".heic", ".heif",
-    ".ico", ".jfif", ".jpe", ".jpeg", ".jpg", ".png",
-    ".tif", ".tiff", ".webp",
-}
-IMGBB_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Linux; Android 11; K) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Origin": "https://imgbb.com",
-    "Referer": "https://imgbb.com/",
 }
 FIREBASE_DB_URL = FIREBASE_CONFIG["databaseURL"].rstrip("/")
 
@@ -360,204 +340,18 @@ async def resolve_short_link(slug: str) -> Optional[str]:
 
 
 
-def is_image_file(filename: str, file_path: Optional[Path] = None) -> bool:
-    """Identify common image files by extension, then by file signature."""
-    if Path(filename).suffix.lower() in IMAGE_EXTENSIONS:
-        return True
-
-    if file_path is None:
-        return False
-
-    try:
-        with file_path.open("rb") as handle:
-            head = handle.read(512)
-    except OSError:
-        return False
-
-    # Common raster image signatures.
-    if (
-        head.startswith(b"\xff\xd8\xff")                 # JPEG
-        or head.startswith(b"\x89PNG\r\n\x1a\n")          # PNG
-        or head.startswith((b"GIF87a", b"GIF89a"))        # GIF
-        or head.startswith(b"BM")                          # BMP
-        or head.startswith((b"II*\x00", b"MM\x00*"))      # TIFF
-        or (head.startswith(b"RIFF") and head[8:12] == b"WEBP")
-    ):
-        return True
-
-    # ISO-BMFF-based image formats (AVIF / HEIC).
-    if len(head) >= 12 and head[4:8] == b"ftyp":
-        brand = head[8:12]
-        if brand in {b"avif", b"avis", b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"}:
-            return True
-
-    return False
-
-
-
-def _extract_imgbb_auth_token(page_html: str) -> Optional[str]:
-    """Extract the short-lived auth_token embedded in ImgBB website HTML."""
-    patterns = (
-        r"PF\.obj\.config\.auth_token\s*=\s*[\"']([A-Za-z0-9_-]+)[\"']",
-        r"\bauth_token\s*=\s*[\"']([A-Za-z0-9_-]+)[\"']",
-        r"[\"']auth_token[\"']\s*:\s*[\"']([A-Za-z0-9_-]+)[\"']",
-    )
-    for pattern in patterns:
-        match = re.search(pattern, page_html or "", flags=re.IGNORECASE)
-        if match:
-            return match.group(1)
-    return None
-
-
-
-def get_imgbb_auth_token(session: requests.Session) -> str:
-    """Create a website session, retain its cookies, and fetch a fresh token."""
-    try:
-        # First request creates/refreshes website cookies in this Session.
-        home = session.get(IMGBB_HOME, timeout=IMGBB_TIMEOUT)
-        home.raise_for_status()
-
-        token = _extract_imgbb_auth_token(home.text)
-        if token:
-            return token
-
-        # Some page versions expose the token on /upload rather than /.
-        upload_page = session.get(IMGBB_UPLOAD_PAGE, timeout=IMGBB_TIMEOUT)
-        upload_page.raise_for_status()
-        token = _extract_imgbb_auth_token(upload_page.text)
-        if token:
-            return token
-
-    except requests.RequestException as exc:
-        raise StorageUploadError(
-            "The DropLink image upload could not be initialized. Please try again later."
-        ) from exc
-
-    raise StorageUploadError(
-        "The image upload could not be initialized. Please try again later."
-    )
-
-
-
-def upload_to_imgbb(
-    file_path: Path,
-    filename: str,
-    progress_callback: Optional[Callable[[Any], None]] = None,
-) -> str:
-    """Upload an image through ImgBB's website JSON endpoint (no API key)."""
-    size = file_path.stat().st_size
-    if size <= 0:
-        raise StorageUploadError("Image file is empty.")
-    if size > IMGBB_MAX_IMAGE_BYTES:
-        raise StorageUploadError(
-            f"The image exceeds the supported size limit. File size: {human_size(size)}."
-        )
-
-    mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
-    if not mime_type.startswith("image/"):
-        mime_type = "application/octet-stream"
-
-    session = requests.Session()
-    session.headers.update(IMGBB_HEADERS)
-
-    try:
-        # The same Session carries PHPSESSID and any other cookies from GET to POST.
-        auth_token = get_imgbb_auth_token(session)
-
-        with file_path.open("rb") as file_handle:
-            fields = {
-                "source": (filename, file_handle, mime_type),
-                "type": "file",
-                "action": "upload",
-                "timestamp": str(int(time.time() * 1000)),
-                "auth_token": auth_token,
-                "expiration": "",
-                "nsfw": "0",
-            }
-            encoder = MultipartEncoder(fields=fields)
-            monitor = MultipartEncoderMonitor(encoder, progress_callback)
-
-            response = session.post(
-                IMGBB_JSON_URL,
-                data=monitor,
-                headers={
-                    "Content-Type": monitor.content_type,
-                    "Accept": "application/json, text/plain, */*",
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "Origin": "https://imgbb.com",
-                    "Referer": IMGBB_HOME,
-                    "sec-ch-ua-platform": "\"Android\"",
-                    "sec-ch-ua": "\"Not:A-Brand\";v=\"8\", \"Chromium\";v=\"156\", \"Google Chrome\";v=\"156\"",
-                    "sec-ch-ua-mobile": "?0",
-                    "sec-fetch-site": "same-origin",
-                    "sec-fetch-mode": "cors",
-                    "sec-fetch-dest": "empty",
-                    "priority": "u=1, i",
-                },
-                timeout=IMGBB_TIMEOUT,
-            )
-
-        if response.status_code != 200:
-            raise StorageUploadError(
-                f"The DropLink image upload service returned an error (HTTP {response.status_code})."
-            )
-
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise StorageUploadError("The DropLink image upload service returned an invalid response.") from exc
-
-        image_data = payload.get("image") if isinstance(payload, dict) else None
-        direct_url = image_data.get("url") if isinstance(image_data, dict) else None
-        if not isinstance(direct_url, str) or payload.get("status_code") != 200:
-            detail = ""
-            if isinstance(payload, dict):
-                error_data = payload.get("error")
-                if isinstance(error_data, dict):
-                    detail = str(error_data.get("message") or error_data.get("code") or "")
-                elif error_data:
-                    detail = str(error_data)
-                if not detail:
-                    detail = str(payload.get("status_txt") or "")
-            raise StorageUploadError("The DropLink image upload failed. Please try again.")
-
-        parsed = urlparse(direct_url)
-        host = (parsed.hostname or "").lower()
-        allowed_host = (
-            host == "ibb.co"
-            or host.endswith(".ibb.co")
-            or host == "ibb.co.com"
-            or host.endswith(".ibb.co.com")
-        )
-        if parsed.scheme != "https" or not allowed_host:
-            raise StorageUploadError("The DropLink server did not receive a valid image link.")
-
-        return direct_url
-
-    except requests.RequestException as exc:
-        raise StorageUploadError(
-            "The DropLink image upload service is temporarily unavailable."
-        ) from exc
-    finally:
-        session.close()
-
-
-
 def upload_to_storage(
     file_path: Path,
     filename: str,
     progress_callback: Optional[Callable[[Any], None]] = None,
 ) -> tuple[str, bool]:
-    """Images <=32 MB go to ImgBB; other/oversized files keep old storage route."""
+    """Upload every file, including images, through the existing Catbox/Litterbox route."""
     size = file_path.stat().st_size
 
     if size > TEMP_STORAGE_LIMIT:
         raise StorageUploadError(
             f"The maximum file size is 1 GB. Your file is {human_size(size)}."
         )
-
-    if is_image_file(filename, file_path) and size <= IMGBB_MAX_IMAGE_BYTES:
-        return upload_to_imgbb(file_path, filename, progress_callback), False
 
     is_temporary = size > REGULAR_STORAGE_LIMIT or (
         filename.lower().endswith(".gif") and size > 20 * 1_000_000
@@ -572,20 +366,24 @@ def upload_to_storage(
 
     mime_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
-    # Catbox/Litterbox upload is sent directly: no homepage GET, cookie
-    # collection, or browser session is used for these storage providers.
+    session = requests.Session()
+    session.headers.update(BROWSER_HEADERS)
+
     try:
+        if not is_temporary:
+            home = session.get(CATBOX_HOME, timeout=(20, 60))
+            home.raise_for_status()
+
         with file_path.open("rb") as file_handle:
             fields = dict(form_fields)
             fields["fileToUpload"] = (filename, file_handle, mime_type)
             encoder = MultipartEncoder(fields=fields)
             monitor = MultipartEncoderMonitor(encoder, progress_callback)
 
-            response = requests.post(
+            response = session.post(
                 upload_url,
                 data=monitor,
                 headers={
-                    **BROWSER_HEADERS,
                     "Content-Type": monitor.content_type,
                     "Accept": "*/*",
                 },
@@ -610,6 +408,8 @@ def upload_to_storage(
 
     except requests.RequestException as exc:
         raise StorageUploadError(f"File upload network error: {exc}") from exc
+    finally:
+        session.close()
 
 
 
